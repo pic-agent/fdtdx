@@ -1,6 +1,6 @@
 [project]
 name = "fdtdx"
-version = "0.6.2"
+version = "0.6.2+picagent.1"
 description = "A JAX framework for the finite-difference time-domain (FDTD) method for solving Maxwell's equations with a focus on inverse design of photonic devices." 
 readme = "README.md"
 authors = [
@@ -25,7 +25,8 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/ymahlau/fdtdx"
+Repository = "https://github.com/pic-agent/fdtdx"
+Upstream = "https://github.com/ymahlau/fdtdx"
 Documentation = "https://fdtdx.readthedocs.io/en/latest/"
 
 [build-system]
