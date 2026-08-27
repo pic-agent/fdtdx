@@ -7,6 +7,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
+from fdtdx.fdtd.container import ArrayContainer, FieldState
 from fdtdx.utils.extend_pml import extend_material_to_pml
 
 # ---------------------------------------------------------------------------
@@ -62,6 +63,25 @@ def _make_arrays(inv_perm_fill: float, shape: tuple = (1, 10, 5, 5)) -> SimpleCo
     )
 
 
+def _make_real_arrays(inv_perm_fill: float, grid_shape: tuple) -> ArrayContainer:
+    field_array = jnp.zeros((3, *grid_shape))
+    return ArrayContainer(
+        fields=FieldState(
+            E=field_array,
+            H=field_array,
+            psi_E=field_array,
+            psi_H=field_array,
+        ),
+        alpha=field_array,
+        kappa=field_array,
+        sigma=field_array,
+        inv_permittivities=jnp.full((1, *grid_shape), inv_perm_fill),
+        inv_permeabilities=1.0,
+        detector_states={},
+        recording_state=None,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Tests: minus-direction PML
 # ---------------------------------------------------------------------------
@@ -100,6 +120,22 @@ class TestExtendMaterialToPmlMinus:
         original_interior = np.asarray(arrays.inv_permittivities[:, 2:, :, :])
         result = extend_material_to_pml(objects, arrays)
         np.testing.assert_allclose(np.asarray(result.inv_permittivities[:, 2:, :, :]), original_interior)
+
+    def test_real_array_container_survives_donated_update(self):
+        grid_shape = (10, 5, 5)
+        pml = _make_pml(
+            axis=0,
+            direction="-",
+            thickness=2,
+            grid_shape=grid_shape,
+        )
+        objects = _make_objects([pml], grid_shape)
+        arrays = _make_real_arrays(1.0, grid_shape)
+
+        result = extend_material_to_pml(objects, arrays)
+
+        assert isinstance(result, ArrayContainer)
+        np.testing.assert_allclose(np.asarray(result.inv_permittivities), 1.0)
 
 
 # ---------------------------------------------------------------------------

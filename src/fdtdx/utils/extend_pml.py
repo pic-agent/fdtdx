@@ -5,6 +5,7 @@ from typing import cast
 
 import numpy as np
 
+from fdtdx.core.jax.sharding import donated_indexed_copy
 from fdtdx.fdtd.container import ArrayContainer, ObjectContainer
 from fdtdx.objects.static_material.static import UniformMaterialObject
 
@@ -57,8 +58,19 @@ def _check_and_extend(
             stacklevel=3,
         )
 
-    interior_vals = arr[interior_idx]  # shape (C, 1, cross...) — broadcasts across PML depth
-    new_arr = arr.at[pml_idx].set(interior_vals)
+    container_values = None
+    if isinstance(arrays, ArrayContainer):
+        container_values = {
+            name: getattr(arrays, name)
+            for name in ArrayContainer.__annotations__
+        }
+
+    new_arr = donated_indexed_copy(arr, pml_idx, interior_idx)
+    if container_values is not None:
+        # TreeClass.aset copies every leaf, including the now-deleted donor.
+        # Reconstruct from references captured before donation instead.
+        container_values[field_name] = new_arr
+        return ArrayContainer(**container_values)
     return arrays.aset(field_name, new_arr)
 
 

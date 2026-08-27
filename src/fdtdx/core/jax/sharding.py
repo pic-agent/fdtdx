@@ -57,6 +57,55 @@ def pretty_print_sharding(sharding: jax.sharding.Sharding) -> str:
         return str(sharding)
 
 
+def donated_indexed_set(array, index, values):
+    """Set one indexed region while donating the destination buffer.
+
+    The returned array replaces the input array. Callers must not use the input
+    after this function returns.
+    """
+
+    def update(destination, update_values):
+        return destination.at[index].set(update_values)
+
+    donated_update = jax.jit(
+        update,
+        donate_argnums=(0,),
+        out_shardings=array.sharding,
+    )
+    return cast(Any, donated_update)(array, values)
+
+
+def donated_indexed_copy(array, destination_index, source_index):
+    """Copy one region within an array while donating the destination buffer."""
+
+    def update(destination):
+        source_values = destination[source_index]
+        return destination.at[destination_index].set(source_values)
+
+    donated_update = jax.jit(
+        update,
+        donate_argnums=(0,),
+        out_shardings=array.sharding,
+    )
+    return cast(Any, donated_update)(array)
+
+
+def donated_masked_set(array, index, values, mask):
+    """Blend values into one indexed region while donating the destination."""
+
+    def update(destination, update_values, update_mask):
+        current = destination[index]
+        blended = current + update_mask * (update_values - current)
+        return destination.at[index].set(blended)
+
+    donated_update = jax.jit(
+        update,
+        donate_argnums=(0,),
+        out_shardings=array.sharding,
+    )
+    return cast(Any, donated_update)(array, values, mask)
+
+
 def create_named_sharded_matrix(
     shape: tuple[int, ...],
     value: float,

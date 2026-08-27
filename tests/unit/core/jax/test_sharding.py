@@ -11,6 +11,9 @@ import fdtdx.core.jax.sharding as sharding_module
 from fdtdx.constants import SHARD_STR
 from fdtdx.core.jax.sharding import (
     create_named_sharded_matrix,
+    donated_indexed_copy,
+    donated_indexed_set,
+    donated_masked_set,
     get_dtype_bytes,
     get_named_sharding_from_shape,
     pretty_print_sharding,
@@ -198,3 +201,52 @@ class TestCreateNamedShardedMatrix:
     def test_has_named_sharding(self):
         result = create_named_sharded_matrix(shape=(4, 6), value=1.0, sharding_axis=0, dtype=jnp.float32, backend="cpu")
         assert isinstance(result.sharding, jax.sharding.NamedSharding)
+
+
+class TestDonatedIndexedUpdates:
+    def test_indexed_set_matches_functional_update(self):
+        index = (slice(None), slice(1, 3), slice(2, 5))
+        values = jnp.full((2, 2, 3), -7)
+
+        expected_input = jnp.arange(2 * 4 * 5).reshape((2, 4, 5))
+        expected = expected_input.at[index].set(values)
+
+        actual_input = jnp.arange(2 * 4 * 5).reshape((2, 4, 5))
+        actual = donated_indexed_set(actual_input, index, values)
+
+        assert jnp.array_equal(actual, expected)
+
+    def test_indexed_copy_matches_broadcasting_functional_update(self):
+        destination_index = (slice(None), slice(0, 2), slice(None))
+        source_index = (slice(None), slice(2, 3), slice(None))
+
+        expected_input = jnp.arange(2 * 4 * 5).reshape((2, 4, 5))
+        expected = expected_input.at[destination_index].set(expected_input[source_index])
+
+        actual_input = jnp.arange(2 * 4 * 5).reshape((2, 4, 5))
+        actual = donated_indexed_copy(
+            actual_input,
+            destination_index,
+            source_index,
+        )
+
+        assert jnp.array_equal(actual, expected)
+
+    def test_masked_set_matches_existing_blend(self):
+        index = (slice(None), slice(1, 3), slice(1, 4))
+        values = jnp.full((2, 2, 3), 13.0)
+        mask = jnp.array(
+            [
+                [[True, False, True], [False, True, False]],
+                [[False, True, False], [True, False, True]],
+            ]
+        )
+
+        expected_input = jnp.arange(2 * 4 * 5, dtype=jnp.float32).reshape((2, 4, 5))
+        current = expected_input[index]
+        expected = expected_input.at[index].add(mask * (values - current))
+
+        actual_input = jnp.arange(2 * 4 * 5, dtype=jnp.float32).reshape((2, 4, 5))
+        actual = donated_masked_set(actual_input, index, values, mask)
+
+        assert jnp.array_equal(actual, expected)

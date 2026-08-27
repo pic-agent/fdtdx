@@ -4,7 +4,11 @@ import jax
 import jax.numpy as jnp
 
 from fdtdx.config import SimulationConfig
-from fdtdx.core.jax.sharding import create_named_sharded_matrix
+from fdtdx.core.jax.sharding import (
+    create_named_sharded_matrix,
+    donated_indexed_set,
+    donated_masked_set,
+)
 from fdtdx.core.jax.ste import straight_through_estimator
 from fdtdx.fdtd.container import ArrayContainer, FieldState, ObjectContainer, ParameterContainer
 from fdtdx.materials import (
@@ -539,19 +543,31 @@ def _init_arrays(
                 # Isotropic: simple element-wise inversion
                 perm_tuple = (o.material.permittivity[0],)
                 inv_obj_permittivity = (1 / jnp.array(perm_tuple, dtype=config.dtype))[:, None, None, None]
-                inv_permittivities = inv_permittivities.at[:, *o.grid_slice].set(inv_obj_permittivity)
+                inv_permittivities = donated_indexed_set(
+                    inv_permittivities,
+                    (slice(None), *o.grid_slice),
+                    inv_obj_permittivity,
+                )
             elif num_perm_components == 3:
                 # Diagonally anisotropic: simple element-wise inversion
                 perm_tuple = (o.material.permittivity[0], o.material.permittivity[4], o.material.permittivity[8])
                 inv_obj_permittivity = (1 / jnp.array(perm_tuple, dtype=config.dtype))[:, None, None, None]
-                inv_permittivities = inv_permittivities.at[:, *o.grid_slice].set(inv_obj_permittivity)
+                inv_permittivities = donated_indexed_set(
+                    inv_permittivities,
+                    (slice(None), *o.grid_slice),
+                    inv_obj_permittivity,
+                )
             else:
                 # Fully anisotropic: reshape to 3x3 matrix, invert, and flatten back to 9 elements
                 perm_tuple = o.material.permittivity
                 perm_matrix = jnp.array(perm_tuple, dtype=config.dtype).reshape(3, 3)
                 inv_perm_matrix = jnp.linalg.inv(perm_matrix)
                 inv_obj_permittivity = inv_perm_matrix.flatten()[:, None, None, None]
-                inv_permittivities = inv_permittivities.at[:, *o.grid_slice].set(inv_obj_permittivity)
+                inv_permittivities = donated_indexed_set(
+                    inv_permittivities,
+                    (slice(None), *o.grid_slice),
+                    inv_obj_permittivity,
+                )
 
             if isinstance(inv_permeabilities, jax.Array) and inv_permeabilities.ndim > 0:
                 if num_permeability_components == 1:
@@ -662,8 +678,12 @@ def _init_arrays(
             # allowed_inv_perms[indices] -> (*grid_shape, num_components)
             # After moveaxis -> (num_components, *grid_shape)
             component_values = jnp.moveaxis(allowed_inv_perms[indices], -1, 0)
-            diff = component_values - inv_permittivities[:, *o.grid_slice]
-            inv_permittivities = inv_permittivities.at[:, *o.grid_slice].add(mask * diff)
+            inv_permittivities = donated_masked_set(
+                inv_permittivities,
+                (slice(None), *o.grid_slice),
+                component_values,
+                mask,
+            )
 
             if isinstance(inv_permeabilities, jax.Array) and inv_permeabilities.ndim > 0:
                 allowed_perms = jnp.asarray(
